@@ -1,0 +1,8 @@
+node_modules
+.next
+.git
+desktop
+.github
+vps_key
+vps_key.pub
+*.log

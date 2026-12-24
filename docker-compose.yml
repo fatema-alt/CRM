@@ -1,0 +1,64 @@
+version: '3.8'
+
+services:
+  crm-db:
+    image: postgres:16-alpine
+    container_name: crm-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: crm_user
+      POSTGRES_PASSWORD: crm_secure_password_2026
+      POSTGRES_DB: conversion_crm
+    volumes:
+      - crm_pgdata:/var/lib/postgresql/data
+    networks:
+      - crm-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crm_user -d conversion_crm"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  crm-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: crm-app
+    restart: always
+    depends_on:
+      crm-db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "postgresql://crm_user:crm_secure_password_2026@crm-db:5432/conversion_crm?schema=public"
+      NEXT_PUBLIC_APP_URL: "https://crm.digislashagency.com"
+      NEXT_PUBLIC_API_KEY: "live_ds_crm_master_key_99"
+      META_VERIFY_TOKEN: "digislash_meta_crm_verify_token"
+      HOSTNAME: "::"
+    volumes:
+      - crm_screenshots:/app/data/screenshots
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=coolify"
+      - "traefik.http.routers.crm-http.entryPoints=http"
+      - "traefik.http.routers.crm-http.rule=Host(`crm.digislashagency.com`) && PathPrefix(`/`)"
+      - "traefik.http.routers.crm-http.middlewares=redirect-to-https"
+      - "traefik.http.routers.crm-https.entryPoints=https"
+      - "traefik.http.routers.crm-https.rule=Host(`crm.digislashagency.com`) && PathPrefix(`/`)"
+      - "traefik.http.routers.crm-https.middlewares=gzip"
+      - "traefik.http.routers.crm-https.tls=true"
+      - "traefik.http.routers.crm-https.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.crm-https.service=crm"
+      - "traefik.http.services.crm.loadbalancer.server.port=3000"
+    networks:
+      - coolify
+      - crm-internal
+
+volumes:
+  crm_pgdata:
+  crm_screenshots:
+
+networks:
+  coolify:
+    external: true
+  crm-internal:
+    driver: bridge

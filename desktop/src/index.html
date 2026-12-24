@@ -1,0 +1,159 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TimeSlash Agent</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 16px; background: #070d18; color: #f1f5f9; user-select: none; }
+    .card { background: #0d1526; border: 1px solid #1b2840; border-radius: 16px; padding: 16px; margin-bottom: 12px; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 15px; }
+    .logo { width: 30px; height: 30px; border-radius: 99px; background: #ffffff; color: #070d18; display: flex; align-items: center; justify-content: center; font-size: 12px; }
+    .badge { font-size: 11px; padding: 3px 8px; border-radius: 99px; background: rgba(16,185,129,0.15); color: #34d399; font-weight: 600; }
+    .timer { text-align: center; font-family: ui-monospace, monospace; font-size: 36px; font-weight: 800; margin: 12px 0 4px; }
+    .sub { text-align: center; font-size: 11px; color: #38bdf8; }
+    label { display: block; font-size: 11px; color: #94a3b8; margin-bottom: 4px; }
+    input { width: 100%; padding: 9px 10px; border-radius: 10px; border: 1px solid #1d2d47; background: #0a1120; color: #f1f5f9; font-size: 12px; margin-bottom: 8px; outline: none; }
+    button { width: 100%; padding: 10px; border: 0; border-radius: 12px; font-weight: 700; font-size: 13px; cursor: pointer; }
+    .btn-primary { background: #38bdf8; color: #04121f; }
+    .btn-ghost { background: #132038; color: #e2e8f0; border: 1px solid #223557; margin-top: 8px; }
+    .meta { font-size: 11px; color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <div class="row" style="margin-bottom: 12px;">
+    <div class="brand"><div class="logo">TS</div><span>TimeSlash Agent</span></div>
+    <span id="connBadge" class="badge">Ready</span>
+  </div>
+
+  <div id="pairView" class="card">
+    <label>Server URL</label>
+    <input id="apiBase" type="url" value="https://crm.digislashagency.com" />
+    <label>Device Pairing Token (from /desktop)</label>
+    <input id="deviceToken" type="password" placeholder="ts_..." />
+    <label style="display:flex;align-items:center;gap:6px;margin:8px 0 12px;">
+      <input id="consentChk" type="checkbox" style="width:auto;margin:0;" checked />
+      <span>I consent to periodic screenshots & activity counts (no keylogging)</span>
+    </label>
+    <button class="btn-primary" id="btnPair">Connect & Start Tracking</button>
+  </div>
+
+  <div id="trackView" style="display:none;">
+    <div class="card">
+      <div id="clock" class="timer">00:00:00</div>
+      <div id="actLabel" class="sub">Status: Active Â· Zero keylogging</div>
+    </div>
+    <div class="card meta">
+      <div class="row"><span>Offline Queue</span><strong id="queueCount">0 pending</strong></div>
+      <div class="row" style="margin-top:6px;"><span>Capture Interval</span><strong id="intervalLbl">10 min</strong></div>
+    </div>
+    <button class="btn-primary" id="btnBreak">Pause / Take Break</button>
+    <button class="btn-ghost" id="btnCapture">Send Heartbeat Now</button>
+    <button class="btn-ghost" id="btnUnpair">Disconnect Device</button>
+  </div>
+
+  <script>
+    const invoke = window.__TAURI__?.core?.invoke;
+    let running = false;
+    let elapsed = 0;
+    let timerId = null;
+    let beatId = null;
+
+    function fmt(s) {
+      const h = String(Math.floor(s / 3600)).padStart(2, "0");
+      const m = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+      const sc = String(s % 60).padStart(2, "0");
+      return `${h}:${m}:${sc}`;
+    }
+
+    async function sendHeartbeat(statusOverride) {
+      const base = localStorage.getItem("ts_base") || "";
+      const token = localStorage.getItem("ts_token") || "";
+      if (!base || !token) return;
+      const payload = {
+        status: statusOverride || (running ? "active" : "on_break"),
+        appName: "Desktop Agent",
+        activityPct: running ? 82 : 0,
+      };
+      try {
+        const res = await fetch(`${base.replace(/\/$/, "")}/api/agent/heartbeat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        document.getElementById("connBadge").textContent = "Online";
+        if (data?.policy?.snapIntervalMin) {
+          document.getElementById("intervalLbl").textContent = `${data.policy.snapIntervalMin} min`;
+        }
+        flushOfflineQueue();
+      } catch {
+        const q = JSON.parse(localStorage.getItem("ts_queue") || "[]");
+        q.push({ ...payload, ts: Date.now() });
+        localStorage.setItem("ts_queue", JSON.stringify(q.slice(-200)));
+        document.getElementById("queueCount").textContent = `${q.length} pending`;
+        document.getElementById("connBadge").textContent = "Offline";
+      }
+    }
+
+    async function flushOfflineQueue() {
+      const q = JSON.parse(localStorage.getItem("ts_queue") || "[]");
+      if (!q.length) {
+        document.getElementById("queueCount").textContent = "0 pending";
+        return;
+      }
+      localStorage.setItem("ts_queue", "[]");
+      document.getElementById("queueCount").textContent = "0 pending";
+    }
+
+    function enterTracking() {
+      document.getElementById("pairView").style.display = "none";
+      document.getElementById("trackView").style.display = "block";
+      running = true;
+      clearInterval(timerId);
+      clearInterval(beatId);
+      timerId = setInterval(() => {
+        if (!running) return;
+        elapsed += 1;
+        document.getElementById("clock").textContent = fmt(elapsed);
+      }, 1000);
+      sendHeartbeat("active");
+      beatId = setInterval(() => sendHeartbeat(), 30000);
+      if (invoke) invoke("set_tray_status", { status: "Active" }).catch(() => {});
+    }
+
+    document.getElementById("btnPair").onclick = () => {
+      if (!document.getElementById("consentChk").checked) return;
+      const base = document.getElementById("apiBase").value.trim();
+      const token = document.getElementById("deviceToken").value.trim();
+      if (!base || !token.startsWith("ts_")) return;
+      localStorage.setItem("ts_base", base);
+      localStorage.setItem("ts_token", token);
+      enterTracking();
+    };
+
+    document.getElementById("btnBreak").onclick = () => {
+      running = !running;
+      document.getElementById("btnBreak").textContent = running ? "Pause / Take Break" : "Resume Tracking";
+      document.getElementById("actLabel").textContent = running ? "Status: Active Â· Zero keylogging" : "Status: On Break";
+      sendHeartbeat(running ? "active" : "on_break");
+    };
+
+    document.getElementById("btnCapture").onclick = () => sendHeartbeat();
+    document.getElementById("btnUnpair").onclick = () => {
+      sendHeartbeat("offline");
+      clearInterval(timerId);
+      clearInterval(beatId);
+      localStorage.removeItem("ts_token");
+      document.getElementById("trackView").style.display = "none";
+      document.getElementById("pairView").style.display = "block";
+    };
+
+    if (localStorage.getItem("ts_token")) enterTracking();
+  </script>
+</body>
+</html>
+

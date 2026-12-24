@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+desktop/node_modules/
+
+# Next.js build & types
+.next/
+out/
+next-env.d.ts
+
+# Environment & secrets
+.env
+.env*.local
+vps_key
+vps_key.pub
+
+# Runtime data & logs
+data/
+*.log
+*.sql
+
+# Tauri desktop build artifacts
+desktop/src-tauri/target/
+
+# OS files
+.DS_Store
+Thumbs.db

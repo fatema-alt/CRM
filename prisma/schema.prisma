@@ -1,0 +1,328 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  REP
+}
+
+enum LeadStage {
+  NEW_LEAD
+  CONTACT_ATTEMPTED
+  QUALIFIED
+  PROPOSAL_SENT
+  WON
+  LOST
+}
+
+enum LeadChannel {
+  WEBSITE
+  WHATSAPP
+  FACEBOOK
+  CUSTOM_FORM
+  MANUAL
+  EMAIL
+}
+
+enum TaskPriority {
+  URGENT
+  HIGH
+  NORMAL
+  LOW
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum ActivityType {
+  CALL
+  WHATSAPP
+  EMAIL
+  NOTE
+  MEETING
+  STATUS_CHANGE
+  PROPOSAL
+  SYSTEM
+}
+
+enum ProposalStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  DECLINED
+}
+
+model Organization {
+  id                 String          @id @default(cuid())
+  name               String
+  slug               String          @unique
+  logo               String?
+  website            String?
+  currency           String          @default("USD")
+  timezone           String          @default("Asia/Dhaka (GMT+6)")
+  primaryColor       String          @default("#6366f1")
+  plan               String          @default("TRIAL") // TRIAL, STARTER, PRO, DFY_LIFETIME
+  billingStatus      String          @default("ACTIVE") // ACTIVE, PAST_DUE, CANCELLED
+  trialEndsAt        DateTime?
+  slaTargetMinutes   Int             @default(5)
+  slaBonusPoints     Int             @default(25)
+  wonBonusPoints     Int             @default(100)
+  bonusMultiplier    Float           @default(5.0)
+  tier1Rate          Float           @default(12.0)
+  tier2Rate          Float           @default(10.0)
+  tier3Rate          Float           @default(8.0)
+  customSettings     Json?
+  users              User[]
+  leads              Lead[]
+  tasks              Task[]
+  proposals          Proposal[]
+  messages           Message[]
+  apiKeys            ApiKey[]
+  timeEntries        TimeEntry[]
+  screenshots        Screenshot[]
+  desktopTokens      DesktopToken[]
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+}
+
+model User {
+  id              String         @id @default(cuid())
+  name            String
+  email           String         @unique
+  passwordHash    String?
+  passwordSalt    String?
+  role            Role           @default(REP)
+  avatar          String?
+  active          Boolean        @default(true)
+  points          Int            @default(0)
+  dealsWonCount   Int            @default(0)
+  totalRevenueWon Float          @default(0.0)
+  avgResponseMin  Float          @default(0.0)
+  hourlyRateUsd   Float          @default(8.0)
+  lastStatus      String         @default("offline")
+  lastApp         String?
+  lastSeenAt      DateTime?
+  organizationId  String?
+  organization    Organization?  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  leads           Lead[]         @relation("AssignedLeads")
+  tasks           Task[]         @relation("AssignedTasks")
+  activities      Activity[]
+  messages        Message[]
+  timeEntries     TimeEntry[]
+  screenshots     Screenshot[]
+  desktopTokens   DesktopToken[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([organizationId])
+}
+
+model Lead {
+  id                 String        @id @default(cuid())
+  name               String
+  email              String?
+  phone              String?
+  company            String?
+  channel            LeadChannel   @default(WEBSITE)
+  source             String?
+  utmSource          String?
+  utmMedium          String?
+  utmCampaign        String?
+  utmContent         String?
+  stage              LeadStage     @default(NEW_LEAD)
+  dealValue          Float         @default(0.0)
+  score              Int           @default(50)
+  notes              String?
+  customFields       Json?
+  stageChecklist     Json?
+  slaBreached        Boolean       @default(false)
+  firstContactAt     DateTime?
+  speedToLeadSeconds Int?
+  assignedToId       String?
+  assignedTo         User?         @relation("AssignedLeads", fields: [assignedToId], references: [id])
+  organizationId     String?
+  organization       Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  tasks              Task[]
+  activities         Activity[]
+  proposals          Proposal[]
+  messages           Message[]
+  timeEntries        TimeEntry[]
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  @@index([stage])
+  @@index([channel])
+  @@index([createdAt])
+  @@index([organizationId])
+}
+
+model Task {
+  id             String        @id @default(cuid())
+  title          String
+  description    String?
+  priority       TaskPriority  @default(HIGH)
+  status         TaskStatus    @default(TODO)
+  dueDate        DateTime?
+  leadId         String?
+  lead           Lead?         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  assignedToId   String?
+  assignedTo     User?         @relation("AssignedTasks", fields: [assignedToId], references: [id])
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  timeEntries    TimeEntry[]
+  completedAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([status])
+  @@index([assignedToId])
+  @@index([organizationId])
+}
+
+model Activity {
+  id          String       @id @default(cuid())
+  type        ActivityType @default(NOTE)
+  title       String
+  description String?
+  leadId      String
+  lead        Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  userId      String?
+  user        User?        @relation(fields: [userId], references: [id])
+  createdAt   DateTime     @default(now())
+
+  @@index([leadId])
+}
+
+model Proposal {
+  id             String         @id @default(cuid())
+  title          String
+  leadId         String
+  lead           Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  items          Json
+  totalAmount    Float          @default(0.0)
+  status         ProposalStatus @default(SENT)
+  publicToken    String         @unique @default(cuid())
+  signedName     String?
+  acceptedAt     DateTime?
+  organizationId String?
+  organization   Organization?  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([leadId])
+  @@index([publicToken])
+  @@index([organizationId])
+}
+
+model Message {
+  id             String        @id @default(cuid())
+  leadId         String
+  lead           Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  sender         String        // "CLIENT" or "AGENT"
+  channel        LeadChannel   @default(WHATSAPP)
+  text           String
+  userId         String?
+  user           User?         @relation(fields: [userId], references: [id])
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime      @default(now())
+
+  @@index([leadId])
+  @@index([organizationId])
+}
+
+model ApiKey {
+  id             String        @id @default(cuid())
+  name           String
+  key            String        @unique
+  active         Boolean       @default(true)
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime      @default(now())
+
+  @@index([organizationId])
+}
+
+model SystemSetting {
+  key         String   @id
+  value       String   @db.Text
+  category    String   @default("GENERAL")
+  updatedAt   DateTime @updatedAt
+}
+
+model DesktopToken {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label          String       @default("Desktop Device")
+  tokenHash      String       @unique
+  lastUsedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([userId])
+}
+
+model TimeEntry {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskId         String?
+  task           Task?        @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  leadId         String?
+  lead           Lead?        @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  note           String?
+  source         String       @default("web") // web, desktop, manual
+  startedAt      DateTime     @default(now())
+  endedAt        DateTime?
+  durationSec    Int          @default(0)
+  activityPct    Int          @default(100)
+  billable       Boolean      @default(true)
+  hourlyRateUsd  Float        @default(8.0)
+  screenshots    Screenshot[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId])
+  @@index([userId])
+  @@index([taskId])
+  @@index([startedAt])
+}
+
+model Screenshot {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  timeEntryId    String?
+  timeEntry      TimeEntry?   @relation(fields: [timeEntryId], references: [id], onDelete: SetNull)
+  filePath       String
+  mimeType       String       @default("image/png")
+  sizeBytes      Int          @default(0)
+  appName        String?
+  activityPct    Int          @default(0)
+  blurred        Boolean      @default(false)
+  source         String       @default("web") // web, desktop, upload
+  capturedAt     DateTime     @default(now())
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([userId])
+  @@index([capturedAt])
+}
